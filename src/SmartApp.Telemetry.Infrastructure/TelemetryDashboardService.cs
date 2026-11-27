@@ -12,7 +12,7 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var now = DateTime.UtcNow;
-        var today = now.Date;
+        var today = AlgeriaTime.StartOfDayUtc(AlgeriaTime.Today);
         var apps = await db.Applications.AsNoTracking().OrderBy(x => x.Name).ToListAsync(cancellationToken);
 
         var stats = await db.Installations.AsNoTracking()
@@ -64,7 +64,7 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
 
         var activityRows = await db.TelemetryEvents.AsNoTracking()
             .Where(x => x.ApplicationId == application.Id && x.OccurredAt >= now.AddDays(-30))
-            .GroupBy(x => x.OccurredAt.Date)
+            .GroupBy(x => x.OccurredAt.AddHours(AlgeriaTime.UtcOffsetHours).Date)
             .Select(group => new
             {
                 Date = group.Key,
@@ -175,9 +175,15 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
             query = query.Where(x => x.Error.FirstSeenVersion == requestedVersion || x.Error.LastSeenVersion == requestedVersion);
         }
         if (from.HasValue)
-            query = query.Where(x => x.Error.LastSeenAt >= from.Value.Date);
+        {
+            var fromUtc = AlgeriaTime.StartOfDayUtc(DateOnly.FromDateTime(from.Value));
+            query = query.Where(x => x.Error.LastSeenAt >= fromUtc);
+        }
         if (to.HasValue)
-            query = query.Where(x => x.Error.LastSeenAt < to.Value.Date.AddDays(1));
+        {
+            var toUtc = AlgeriaTime.StartOfDayUtc(DateOnly.FromDateTime(to.Value).AddDays(1));
+            query = query.Where(x => x.Error.LastSeenAt < toUtc);
+        }
 
         switch (status?.Trim().ToLowerInvariant())
         {
@@ -315,8 +321,8 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var start = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var end = start.AddDays(1);
+        var start = AlgeriaTime.StartOfDayUtc(date);
+        var end = AlgeriaTime.StartOfDayUtc(date.AddDays(1));
         var events = db.TelemetryEvents.AsNoTracking().Where(x => x.OccurredAt >= start && x.OccurredAt < end);
 
         if (!string.IsNullOrWhiteSpace(applicationSlug))
@@ -408,7 +414,7 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
 
     private static async Task<ApplicationSummary> BuildSummaryAsync(TelemetryDbContext db, Application application, DateTime now, CancellationToken cancellationToken)
     {
-        var today = now.Date;
+        var today = AlgeriaTime.StartOfDayUtc(AlgeriaTime.Today);
         var stats = await db.Installations.AsNoTracking()
             .Where(x => x.ApplicationId == application.Id)
             .GroupBy(_ => 1)

@@ -238,7 +238,7 @@ public static class ApiEndpoints
             var result = await dashboard.GetRunsAsync(
                 application,
                 version,
-                date ?? DateOnly.FromDateTime(DateTime.UtcNow),
+                date ?? AlgeriaTime.Today,
                 page ?? 1,
                 pageSize ?? 25,
                 cancellationToken);

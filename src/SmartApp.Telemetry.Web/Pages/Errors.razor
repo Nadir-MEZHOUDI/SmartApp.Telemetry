@@ -301,7 +301,7 @@
         }
     }
 
-    private static string Format(DateTime value) => value.ToLocalTime().ToString("MMM d, yyyy HH:mm");
-    private static string FormatShort(DateTime value) => value.ToLocalTime().ToString("MMM d");
+    private static string Format(DateTime value) => AlgeriaTime.FromUtc(value).ToString("MMM d, yyyy HH:mm");
+    private static string FormatShort(DateTime value) => AlgeriaTime.FromUtc(value).ToString("MMM d");
 }
 

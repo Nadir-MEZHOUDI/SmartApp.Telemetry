@@ -1,3 +1,5 @@
+using SmartApp.Telemetry.Core;
+
 namespace SmartApp.Telemetry.Web.Services;
 
 public sealed record ApplicationListItem(
@@ -33,7 +35,7 @@ public sealed class RunFilters
 {
     public string Application { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;
-    public DateOnly Date { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow);
+    public DateOnly Date { get; set; } = AlgeriaTime.Today;
 }
 
 public sealed class DashboardState
@@ -56,7 +58,7 @@ public sealed class DashboardState
         {
             Applications = await api.GetApplicationsAsync();
             ApiAvailable = true;
-            StatusMessage = $"Updated {DateTime.Now:t}";
+            StatusMessage = $"Updated {AlgeriaTime.Now:t}";
         }
         catch (Exception exception)
         {
@@ -77,7 +79,7 @@ public sealed class DashboardState
     public void MarkApiSuccess()
     {
         ApiAvailable = true;
-        StatusMessage = $"Updated {DateTime.Now:t}";
+        StatusMessage = $"Updated {AlgeriaTime.Now:t}";
         Notify();
     }
 

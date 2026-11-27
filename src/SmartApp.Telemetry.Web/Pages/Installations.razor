@@ -100,8 +100,8 @@
                                 <td>@(item.CurrentVersion ?? "—")</td>
                                 <td>@Environment(item)</td>
                                 <td>@(item.Language ?? "—")</td>
-                                <td>@item.FirstSeenAt.ToLocalTime().ToString("MMM d")</td>
-                                <td>@item.LastSeenAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")</td>
+                                <td>@AlgeriaTime.FromUtc(item.FirstSeenAt).ToString("MMM d")</td>
+                                <td>@AlgeriaTime.FromUtc(item.LastSeenAt).ToString("MMM d, yyyy HH:mm")</td>
                             </tr>
                         }
                     </tbody>
