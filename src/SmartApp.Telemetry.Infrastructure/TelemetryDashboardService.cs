@@ -279,6 +279,133 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
         return new DashboardInstallationPage(total, page, pageSize, items);
     }
 
+    public async Task<IReadOnlyList<string>> GetVersionsAsync(string? applicationSlug, CancellationToken cancellationToken)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var events = db.TelemetryEvents.AsNoTracking().Where(x => x.AppVersion != null);
+        var installations = db.Installations.AsNoTracking().Where(x => x.CurrentVersion != null);
+
+        if (!string.IsNullOrWhiteSpace(applicationSlug))
+        {
+            var applicationId = await FindApplicationIdAsync(db, applicationSlug, cancellationToken);
+            if (applicationId is null) return [];
+            events = events.Where(x => x.ApplicationId == applicationId.Value);
+            installations = installations.Where(x => x.ApplicationId == applicationId.Value);
+        }
+
+        var fromEvents = await events.Select(x => x.AppVersion!).Distinct().ToListAsync(cancellationToken);
+        var fromInstallations = await installations.Select(x => x.CurrentVersion!).Distinct().ToListAsync(cancellationToken);
+
+        return fromEvents.Concat(fromInstallations)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(x => x, VersionComparer)
+            .ToList();
+    }
+
+    public async Task<DashboardRunPage> GetRunsAsync(
+        string? applicationSlug,
+        string? version,
+        DateOnly date,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var start = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var events = db.TelemetryEvents.AsNoTracking().Where(x => x.OccurredAt >= start && x.OccurredAt < end);
+
+        if (!string.IsNullOrWhiteSpace(applicationSlug))
+        {
+            var applicationId = await FindApplicationIdAsync(db, applicationSlug, cancellationToken);
+            if (applicationId is null) return new DashboardRunPage(date, 0, page, pageSize, [], []);
+            events = events.Where(x => x.ApplicationId == applicationId.Value);
+        }
+
+        var versionRows = await events
+            .GroupBy(x => x.AppVersion)
+            .Select(group => new { Version = group.Key, Installations = group.Select(x => x.InstallationId).Distinct().LongCount() })
+            .ToListAsync(cancellationToken);
+        var versions = versionRows
+            .Select(x => new CountItem(x.Version ?? "unknown", x.Installations))
+            .OrderByDescending(x => x.Name, VersionComparer)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(version))
+        {
+            var requestedVersion = version.Trim();
+            events = events.Where(x => x.AppVersion == requestedVersion);
+        }
+
+        var grouped = events
+            .GroupBy(x => new { x.ApplicationId, x.InstallationId })
+            .Select(group => new
+            {
+                group.Key.ApplicationId,
+                group.Key.InstallationId,
+                Version = group.Max(x => x.AppVersion),
+                Starts = group.LongCount(x => x.EventName == "app_started"),
+                Events = group.LongCount(),
+                FirstAt = group.Min(x => x.OccurredAt),
+                LastAt = group.Max(x => x.OccurredAt)
+            });
+
+        var total = await grouped.LongCountAsync(cancellationToken);
+        var rows = await grouped
+            .OrderByDescending(x => x.LastAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var applicationIds = rows.Select(x => x.ApplicationId).Distinct().ToList();
+        var installationIds = rows.Select(x => x.InstallationId).Distinct().ToList();
+        var applications = await db.Applications.AsNoTracking()
+            .Where(x => applicationIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+        var installations = (await db.Installations.AsNoTracking()
+                .Where(x => applicationIds.Contains(x.ApplicationId) && installationIds.Contains(x.InstallationId))
+                .ToListAsync(cancellationToken))
+            .ToDictionary(x => (x.ApplicationId, x.InstallationId));
+
+        var items = rows.Select(x =>
+        {
+            var application = applications.GetValueOrDefault(x.ApplicationId);
+            var installation = installations.GetValueOrDefault((x.ApplicationId, x.InstallationId));
+            return new DashboardRunRow(
+                x.InstallationId,
+                application?.Name ?? "—",
+                application?.Slug ?? string.Empty,
+                x.Version,
+                installation?.CountryCode,
+                installation?.OperatingSystem,
+                installation?.Architecture,
+                x.Starts,
+                x.Events,
+                x.FirstAt,
+                x.LastAt);
+        }).ToList();
+
+        return new DashboardRunPage(date, total, page, pageSize, versions, items);
+    }
+
+    private static Task<Guid?> FindApplicationIdAsync(TelemetryDbContext db, string slug, CancellationToken cancellationToken)
+    {
+        var normalizedSlug = slug.Trim().ToLowerInvariant();
+        return db.Applications.AsNoTracking()
+            .Where(x => x.Slug == normalizedSlug)
+            .Select(x => (Guid?)x.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    private static readonly Comparer<string> VersionComparer = Comparer<string>.Create((left, right) =>
+        Version.TryParse(left, out var a) && Version.TryParse(right, out var b)
+            ? a.CompareTo(b)
+            : string.Compare(left, right, StringComparison.OrdinalIgnoreCase));
+
     private static async Task<ApplicationSummary> BuildSummaryAsync(TelemetryDbContext db, Application application, DateTime now, CancellationToken cancellationToken)
     {
         var today = now.Date;

@@ -51,6 +51,18 @@ public sealed class TelemetryApiClient(
             25,
             cancellationToken);
 
+    public Task<IReadOnlyList<string>> GetVersionsAsync(string application, CancellationToken cancellationToken = default) =>
+        dashboard.GetVersionsAsync(EmptyToNull(application), cancellationToken);
+
+    public Task<DashboardRunPage> GetRunsAsync(RunFilters filters, int page, CancellationToken cancellationToken = default) =>
+        dashboard.GetRunsAsync(
+            EmptyToNull(filters.Application),
+            EmptyToNull(filters.Version),
+            filters.Date,
+            page,
+            25,
+            cancellationToken);
+
     public Task<ErrorDetails?> GetErrorAsync(string slug, Guid errorId, CancellationToken cancellationToken = default) =>
         dashboard.GetErrorAsync(slug, errorId, cancellationToken);
 

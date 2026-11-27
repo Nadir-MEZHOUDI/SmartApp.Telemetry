@@ -1,0 +1,191 @@
+@page "/runs"
+@inject TelemetryApiClient Api
+@inject DashboardState State
+
+<PageTitle>Runs · SmartApp Telemetry</PageTitle>
+
+<section class="view active">
+    <div class="view-head">
+        <div>
+            <div class="eyebrow">05 / runs</div>
+            <h2>Runs by date</h2>
+        </div>
+        <div class="view-kicker">who ran which version on a day (UTC)</div>
+    </div>
+
+    <EditForm Model="@Filters" OnValidSubmit="Apply">
+        <div class="filters">
+            <div class="field">
+                <label for="runApplication">Application</label>
+                <InputSelect id="runApplication" @bind-Value="Filters.Application" @bind-Value:after="LoadVersionsAsync">
+                    <option value="">All applications</option>
+                    @foreach (var app in State.Applications)
+                    {
+                        <option value="@app.Slug">@app.Name</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="field">
+                <label for="runDate">Date (UTC)</label>
+                <InputDate id="runDate" @bind-Value="Filters.Date" />
+            </div>
+            <div class="field">
+                <label for="runVersion">Version</label>
+                <InputSelect id="runVersion" @bind-Value="Filters.Version">
+                    <option value="">All versions</option>
+                    @foreach (var version in versions)
+                    {
+                        <option value="@version">@version</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="filter-actions">
+                <button class="button" type="submit">Show runs</button>
+                <button class="button ghost" type="button" @onclick="Today">Today</button>
+            </div>
+        </div>
+    </EditForm>
+
+    @if (loading)
+    {
+        <div class="panel loading-state">Reading runs…</div>
+    }
+    else if (error is not null)
+    {
+        <div class="error-message">@error</div>
+    }
+    else if (resultPage is not null)
+    {
+        <div class="split">
+            <div class="panel">
+                <div class="panel-head">
+                    <h3>Versions on @resultPage.Date.ToString("MMM d, yyyy")</h3>
+                    <small>installations per version</small>
+                </div>
+                <DistributionBars Items="@resultPage.Versions" EmptyMessage="Nothing ran on this date" />
+            </div>
+            <div class="panel">
+                <div class="panel-head">
+                    <h3>@resultPage.Total.ToString("N0")</h3>
+                    <small>installations @(string.IsNullOrWhiteSpace(Filters.Version) ? "" : $"on {Filters.Version}") ran this date</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            @if (resultPage.Items.Count == 0)
+            {
+                <div class="empty">No runs match this date and version.</div>
+            }
+            else
+            {
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Application</th>
+                            <th>Installation</th>
+                            <th>Version</th>
+                            <th>Environment</th>
+                            <th>Starts</th>
+                            <th>Events</th>
+                            <th>First</th>
+                            <th>Last</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in resultPage.Items)
+                        {
+                            <tr>
+                                <td><strong>@item.Application</strong><div class="muted mono">@item.ApplicationSlug</div></td>
+                                <td class="mono">@item.InstallationId</td>
+                                <td>@(item.Version ?? "—")</td>
+                                <td>@Environment(item)</td>
+                                <td>@item.Starts.ToString("N0")</td>
+                                <td>@item.Events.ToString("N0")</td>
+                                <td>@item.FirstAt.ToString("HH:mm")</td>
+                                <td>@item.LastAt.ToString("HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+
+        <Pager Total="@resultPage.Total" Page="@resultPage.Page" PageSize="@resultPage.PageSize" PageChanged="GoToPage" />
+    }
+</section>
+
+@code {
+    private readonly RunFilters Filters = new();
+    private IReadOnlyList<string> versions = [];
+    private DashboardRunPage? resultPage;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Filters.Application = State.Scope;
+        State.SetPage(
+            "Runs by date",
+            "Pick a day and a version to see which installations ran it.");
+        await LoadVersionsAsync();
+        await LoadAsync(1);
+    }
+
+    private async Task LoadVersionsAsync()
+    {
+        try
+        {
+            versions = await Api.GetVersionsAsync(Filters.Application);
+            if (!versions.Contains(Filters.Version, StringComparer.OrdinalIgnoreCase))
+                Filters.Version = string.Empty;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            State.MarkApiFailure(exception);
+        }
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            resultPage = await Api.GetRunsAsync(Filters, page);
+            State.MarkApiSuccess();
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            State.MarkApiFailure(exception);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private Task Apply() => LoadAsync(1);
+
+    private Task Today()
+    {
+        Filters.Date = DateOnly.FromDateTime(DateTime.UtcNow);
+        return LoadAsync(1);
+    }
+
+    private async Task GoToPage(int target)
+    {
+        if (target < 1 || resultPage is null || target > Math.Ceiling(resultPage.Total / (double)resultPage.PageSize))
+            return;
+
+        await LoadAsync(target);
+    }
+
+    private static string Environment(DashboardRunRow item) =>
+        string.Join(" / ", new[] { item.OperatingSystem, item.Architecture, item.CountryCode }
+            .Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } value
+            ? value
+            : "—";
+}

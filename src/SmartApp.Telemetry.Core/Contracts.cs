@@ -127,3 +127,24 @@ public sealed record DashboardInstallationPage(
     int Page,
     int PageSize,
     IReadOnlyList<DashboardInstallationRow> Items);
+
+public sealed record DashboardRunRow(
+    Guid InstallationId,
+    string Application,
+    string ApplicationSlug,
+    string? Version,
+    string? CountryCode,
+    string? OperatingSystem,
+    string? Architecture,
+    long Starts,
+    long Events,
+    DateTime FirstAt,
+    DateTime LastAt);
+
+public sealed record DashboardRunPage(
+    DateOnly Date,
+    long Total,
+    int Page,
+    int PageSize,
+    IReadOnlyList<CountItem> Versions,
+    IReadOnlyList<DashboardRunRow> Items);

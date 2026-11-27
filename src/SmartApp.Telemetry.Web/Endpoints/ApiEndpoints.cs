@@ -220,6 +220,31 @@ public static class ApiEndpoints
             return Results.Ok(result);
         });
 
+        app.MapGet("/api/v1/dashboard/versions", async (
+            string? application,
+            TelemetryDashboardService dashboard,
+            CancellationToken cancellationToken) =>
+            Results.Ok(await dashboard.GetVersionsAsync(application, cancellationToken)));
+
+        app.MapGet("/api/v1/dashboard/runs", async (
+            string? application,
+            string? version,
+            DateOnly? date,
+            int? page,
+            int? pageSize,
+            TelemetryDashboardService dashboard,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await dashboard.GetRunsAsync(
+                application,
+                version,
+                date ?? DateOnly.FromDateTime(DateTime.UtcNow),
+                page ?? 1,
+                pageSize ?? 25,
+                cancellationToken);
+            return Results.Ok(result);
+        });
+
         app.MapGet("/api/v1/dashboard/applications/{slug}", async (
             string slug,
             TelemetryDashboardService dashboard,

@@ -29,6 +29,13 @@ public sealed class InstallationFilters
     public int ActiveWithinDays { get; set; }
 }
 
+public sealed class RunFilters
+{
+    public string Application { get; set; } = string.Empty;
+    public string Version { get; set; } = string.Empty;
+    public DateOnly Date { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow);
+}
+
 public sealed class DashboardState
 {
     private readonly TelemetryApiClient api;

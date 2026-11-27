@@ -158,6 +158,38 @@ public sealed class TelemetryDashboardServiceTests
     }
 
     [Fact]
+    public async Task Runs_list_installations_that_ran_a_version_on_a_date()
+    {
+        var (factory, service) = await CreateSeededAsync();
+        var date = new DateOnly(2026, 11, 20);
+        var noon = date.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
+        Guid oldUser = Guid.CreateVersion7(), newUser = Guid.CreateVersion7();
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var appId = db.Applications.Single(x => x.Slug == "one").Id;
+            db.TelemetryEvents.AddRange(
+                new TelemetryEvent { ApplicationId = appId, InstallationId = oldUser, EventName = "app_started", AppVersion = "4.8.16", OccurredAt = noon },
+                new TelemetryEvent { ApplicationId = appId, InstallationId = oldUser, EventName = "feature_used", AppVersion = "4.8.16", OccurredAt = noon.AddHours(1) },
+                new TelemetryEvent { ApplicationId = appId, InstallationId = newUser, EventName = "app_started", AppVersion = "4.8.17", OccurredAt = noon },
+                new TelemetryEvent { ApplicationId = appId, InstallationId = oldUser, EventName = "app_started", AppVersion = "4.8.16", OccurredAt = noon.AddDays(1) });
+            await db.SaveChangesAsync();
+        }
+
+        var all = await service.GetRunsAsync("one", null, date, 1, 25, CancellationToken.None);
+        var old = await service.GetRunsAsync("one", "4.8.16", date, 1, 25, CancellationToken.None);
+        var versions = await service.GetVersionsAsync("one", CancellationToken.None);
+
+        Assert.Equal(2, all.Total);
+        Assert.Equal(["4.8.17", "4.8.16"], all.Versions.Select(x => x.Name));
+        var run = Assert.Single(old.Items);
+        Assert.Equal(oldUser, run.InstallationId);
+        Assert.Equal(1, run.Starts);
+        Assert.Equal(2, run.Events);
+        Assert.Equal(["4.8.17", "4.8.16", "2.0", "1.5", "1.0"], versions);
+    }
+
+    [Fact]
     public async Task Error_details_include_recent_occurrences()
     {
         var (factory, service) = await CreateSeededAsync();
