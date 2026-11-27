@@ -1,7 +1,18 @@
+using System.Diagnostics;
+using System.Reflection;
+
 namespace SmartApp.Telemetry.Client;
 
 public sealed class TelemetryOptions
 {
+    // The client ships as a Release package, so #if DEBUG here would not reflect the host app's build.
+    private static readonly bool HostIsDebugBuild =
+        Assembly.GetEntryAssembly()?.GetCustomAttribute<DebuggableAttribute>()?.IsJITOptimizerDisabled == true;
+
+    internal bool? DebugBuildOverride { get; set; }
+    internal bool IsDebugBuild => DebugBuildOverride ?? HostIsDebugBuild;
+    internal bool BlocksRemoteEndpoint => IsDebugBuild && !new Uri(Endpoint, UriKind.Absolute).IsLoopback;
+
     public required string Endpoint { get; set; }
     public required string Application { get; set; }
     public string Version { get; set; } = "unknown";

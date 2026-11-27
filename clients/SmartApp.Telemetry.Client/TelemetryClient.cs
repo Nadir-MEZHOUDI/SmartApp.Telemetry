@@ -32,6 +32,7 @@ public sealed class TelemetryClient : ITelemetryClient, IDisposable
     private readonly LocalQueueStore localQueue;
     private readonly Channel<TelemetryEnvelope> channel;
     private readonly ILogger<TelemetryClient> logger;
+    private readonly bool remoteBlocked;
     private volatile bool enabled;
 
     public Guid InstallationId => installationStore.InstallationId;
@@ -50,13 +51,21 @@ public sealed class TelemetryClient : ITelemetryClient, IDisposable
             SingleReader = true,
             SingleWriter = false
         });
-        enabled = options.Enabled;
+        remoteBlocked = options.BlocksRemoteEndpoint;
+        enabled = options.Enabled && !remoteBlocked;
+        if (remoteBlocked)
+            MyLogger.Write($"[DEBUG BUILD] telemetry disabled: Debug builds only send to a local endpoint, not {options.Endpoint}.");
     }
 
     internal async Task RunAsync(CancellationToken cancellationToken)
     {
-        foreach (TelemetryEnvelope envelope in await localQueue.ReadAndClearAsync(cancellationToken))
-            channel.Writer.TryWrite(envelope);
+        // Debug builds neither replay nor persist the offline queue, so Debug events can never be
+        // sent to production later by a Release build sharing the same storage folder.
+        if (!options.IsDebugBuild)
+        {
+            foreach (TelemetryEnvelope envelope in await localQueue.ReadAndClearAsync(cancellationToken))
+                channel.Writer.TryWrite(envelope);
+        }
 
         DateTimeOffset lastHeartbeat = DateTimeOffset.MinValue;
         while (!cancellationToken.IsCancellationRequested)
@@ -142,6 +151,7 @@ public sealed class TelemetryClient : ITelemetryClient, IDisposable
 
     public async Task FlushAsync(CancellationToken cancellationToken = default)
     {
+        if (remoteBlocked) return;
         var items = new List<TelemetryEnvelope>(options.MaxBatchSize * 2);
         while (channel.Reader.TryRead(out var envelope))
             items.Add(envelope);
@@ -151,13 +161,13 @@ public sealed class TelemetryClient : ITelemetryClient, IDisposable
         {
             foreach (var batch in group.Chunk(options.MaxBatchSize))
             {
-                if (await SendBatchAsync(group.Key, batch, cancellationToken) == SendResult.RetryLater)
+                if (await SendBatchAsync(group.Key, batch, cancellationToken) == SendResult.RetryLater && !options.IsDebugBuild)
                     await localQueue.AppendAsync(batch, cancellationToken);
             }
         }
     }
 
-    public void SetEnabled(bool enabled) => this.enabled = enabled;
+    public void SetEnabled(bool enabled) => this.enabled = enabled && !remoteBlocked;
 
     private async Task<SendResult> SendBatchAsync(string kind, IReadOnlyCollection<TelemetryEnvelope> batch, CancellationToken cancellationToken)
     {

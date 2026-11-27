@@ -36,6 +36,8 @@ The server is configured through environment variables (or appsettings.json). Ne
 | `MaxInMemoryItems` | `1000` | In-memory queue cap (drops oldest) |
 | `HttpTimeout` | `5s` | HTTP client timeout |
 
+When the host app is a **Debug build**, the client only sends to a loopback endpoint (`localhost`, `127.0.0.1`, `::1`). With any other endpoint telemetry is disabled and `SetEnabled(true)` cannot re-enable it. Debug builds also never write or replay the offline queue, so their events cannot reach production through a later Release run.
+
 ## Docker / `.env`
 
 See [.env.example](../.env.example) for the Compose variables: `POSTGRES_DB`, `POSTGRES_USER`,
