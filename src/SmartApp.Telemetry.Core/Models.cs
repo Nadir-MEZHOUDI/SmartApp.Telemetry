@@ -91,3 +91,29 @@ public sealed class DailyEventStat
     public long TotalCount { get; set; }
     public long UniqueInstallations { get; set; }
 }
+
+public enum FeedbackKind { Bug, Improvement, Suggestion }
+
+public enum FeedbackStatus { New, InProgress, Done, WontFix }
+
+/// <summary>A report written by a user in a client application (bug, improvement or suggestion).</summary>
+public sealed class Feedback
+{
+    public Guid Id { get; set; }
+    public Guid ApplicationId { get; set; }
+    public Guid InstallationId { get; set; }
+    /// <summary>Client-generated id, so a resend after a timeout does not create a second row.</summary>
+    public Guid ClientReference { get; set; }
+    public FeedbackKind Kind { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string? Page { get; set; }
+    public string? AppVersion { get; set; }
+    public string? ReporterName { get; set; }
+    public string? Contact { get; set; }
+    public string? Organization { get; set; }
+    public FeedbackStatus Status { get; set; } = FeedbackStatus.New;
+    public string? DeveloperNote { get; set; }
+    public DateTime WrittenAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

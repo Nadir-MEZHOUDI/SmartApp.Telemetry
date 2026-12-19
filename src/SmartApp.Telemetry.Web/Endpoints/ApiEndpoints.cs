@@ -101,6 +101,7 @@ public static class ApiEndpoints
                 await db.Installations.Where(x => x.ApplicationId == appId).ExecuteDeleteAsync(cancellationToken);
                 await db.DailyEventStats.Where(x => x.ApplicationId == appId).ExecuteDeleteAsync(cancellationToken);
                 await db.DailyApplicationStats.Where(x => x.ApplicationId == appId).ExecuteDeleteAsync(cancellationToken);
+                await db.Feedbacks.Where(x => x.ApplicationId == appId).ExecuteDeleteAsync(cancellationToken);
                 await db.Applications.Where(x => x.Id == appId).ExecuteDeleteAsync(cancellationToken);
             }
             else
@@ -118,6 +119,8 @@ public static class ApiEndpoints
                 db.DailyEventStats.RemoveRange(des);
                 var das = await db.DailyApplicationStats.Where(x => x.ApplicationId == appId).ToListAsync(cancellationToken);
                 db.DailyApplicationStats.RemoveRange(das);
+                var fbs = await db.Feedbacks.Where(x => x.ApplicationId == appId).ToListAsync(cancellationToken);
+                db.Feedbacks.RemoveRange(fbs);
                 db.Applications.Remove(appRow);
                 await db.SaveChangesAsync(cancellationToken);
             }
@@ -160,6 +163,58 @@ public static class ApiEndpoints
                 ? Results.Accepted()
                 : Results.BadRequest(new { error = result.Error });
         }).RequireRateLimiting("ingestion");
+
+        app.MapPost("/api/v1/feedback", async (
+            FeedbackRequest request,
+            HttpContext httpContext,
+            TelemetryIngestionService ingestion,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await ingestion.IngestFeedbackAsync(request, Country(httpContext), cancellationToken);
+            return result.Accepted
+                ? Results.Ok(new FeedbackAccepted(result.Id))
+                : Results.BadRequest(new { error = result.Error });
+        }).RequireRateLimiting("feedback");
+
+        app.MapGet("/api/v1/dashboard/feedback", async (
+            string? application,
+            string? status,
+            string? kind,
+            string? search,
+            int? page,
+            int? pageSize,
+            TelemetryDashboardService dashboard,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await dashboard.GetFeedbackAsync(
+                application,
+                Enum.TryParse<FeedbackStatus>(status, true, out var s) ? s : null,
+                TelemetryRules.ParseFeedbackKind(kind),
+                search,
+                page ?? 1,
+                pageSize ?? 25,
+                cancellationToken);
+            return Results.Ok(result);
+        });
+
+        app.MapPost("/api/v1/dashboard/feedback/{feedbackId:guid}/status", async (
+            Guid feedbackId,
+            UpdateFeedbackRequest request,
+            TelemetryIngestionService ingestion,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Enum.TryParse<FeedbackStatus>(request.Status, true, out var status) || !Enum.IsDefined(status))
+                return Results.BadRequest(new { error = "Status must be New, InProgress, Done or WontFix." });
+            try
+            {
+                await ingestion.UpdateFeedbackAsync(feedbackId, status, request.DeveloperNote, cancellationToken);
+                return Results.Ok();
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+        });
 
         app.MapGet("/api/v1/dashboard/overview", async (
             TelemetryDashboardService dashboard,

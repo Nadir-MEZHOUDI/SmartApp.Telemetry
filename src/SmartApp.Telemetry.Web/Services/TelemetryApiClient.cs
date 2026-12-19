@@ -69,6 +69,25 @@ public sealed class TelemetryApiClient(
     public Task ResolveErrorAsync(Guid errorId, string? version, CancellationToken cancellationToken = default) =>
         ingestion.MarkErrorResolvedAsync(errorId, version, cancellationToken);
 
+    public Task<DashboardFeedbackPage> GetFeedbackAsync(FeedbackFilters filters, int page, CancellationToken cancellationToken = default) =>
+        dashboard.GetFeedbackAsync(
+            EmptyToNull(filters.Application),
+            Enum.TryParse<FeedbackStatus>(filters.Status, true, out var status) ? status : null,
+            TelemetryRules.ParseFeedbackKind(filters.Kind),
+            EmptyToNull(filters.Search),
+            page,
+            25,
+            cancellationToken);
+
+    public Task<IReadOnlyList<FeedbackRelatedError>> GetFeedbackErrorsAsync(Guid feedbackId, CancellationToken cancellationToken = default) =>
+        dashboard.GetFeedbackErrorsAsync(feedbackId, cancellationToken);
+
+    public Task UpdateFeedbackAsync(Guid feedbackId, FeedbackStatus status, string? developerNote, CancellationToken cancellationToken = default) =>
+        ingestion.UpdateFeedbackAsync(feedbackId, status, developerNote, cancellationToken);
+
+    public Task DeleteFeedbackAsync(Guid feedbackId, CancellationToken cancellationToken = default) =>
+        ingestion.DeleteFeedbackAsync(feedbackId, cancellationToken);
+
     public async Task<Application> CreateApplicationAsync(string name, string slug, string? description, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(slug))

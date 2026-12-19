@@ -51,6 +51,31 @@ public static class TelemetryRules
         return ValidateProperties(request.AdditionalContext, "AdditionalContext");
     }
 
+    public const int MaxFeedbackDescriptionLength = 4_000;
+
+    public static string? ValidateFeedback(FeedbackRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Application) || request.Application.Length > 100)
+            return "Application is required and must be at most 100 characters.";
+        if (request.InstallationId == Guid.Empty)
+            return "InstallationId is required.";
+        if (request.ClientReference == Guid.Empty)
+            return "ClientReference is required.";
+        if (ParseFeedbackKind(request.Kind) is null)
+            return "Kind must be bug, improvement or suggestion.";
+        if (string.IsNullOrWhiteSpace(request.Description))
+            return "Description is required.";
+        if (request.Description.Length > MaxFeedbackDescriptionLength)
+            return $"Description must be at most {MaxFeedbackDescriptionLength} characters.";
+        if (request.Page is { Length: > 200 } || request.ReporterName is { Length: > 200 } ||
+            request.Contact is { Length: > 200 } || request.Organization is { Length: > 200 })
+            return "Page, ReporterName, Contact and Organization must be at most 200 characters.";
+        return null;
+    }
+
+    public static FeedbackKind? ParseFeedbackKind(string? value) =>
+        Enum.TryParse<FeedbackKind>(value?.Trim(), ignoreCase: true, out var kind) && Enum.IsDefined(kind) ? kind : null;
+
     public static string? ValidateProperties(JsonElement? properties, string label)
     {
         if (properties is not { } element || element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)

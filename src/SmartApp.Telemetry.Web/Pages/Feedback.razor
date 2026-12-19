@@ -1,0 +1,298 @@
+@page "/feedback"
+@inject TelemetryApiClient Api
+@inject DashboardState State
+
+<PageTitle>Feedback · SmartApp Telemetry</PageTitle>
+
+<section class="view active">
+    <div class="view-head">
+        <div>
+            <div class="eyebrow">06 / user reports</div>
+            <h2>Bugs and suggestions</h2>
+        </div>
+        <div class="view-kicker">click a report to set its status</div>
+    </div>
+
+    <EditForm Model="@Filters" OnValidSubmit="Apply">
+        <div class="filters">
+            <div class="field">
+                <label for="fbApplication">Application</label>
+                <InputSelect id="fbApplication" @bind-Value="Filters.Application">
+                    <option value="">All applications</option>
+                    @foreach (var app in State.Applications)
+                    {
+                        <option value="@app.Slug">@app.Name</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="field">
+                <label for="fbStatus">Status</label>
+                <InputSelect id="fbStatus" @bind-Value="Filters.Status">
+                    <option value="">Any status</option>
+                    @foreach (var status in Enum.GetValues<FeedbackStatus>())
+                    {
+                        <option value="@status">@Label(status)</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="field">
+                <label for="fbKind">Kind</label>
+                <InputSelect id="fbKind" @bind-Value="Filters.Kind">
+                    <option value="">Any kind</option>
+                    @foreach (var kind in Enum.GetValues<FeedbackKind>())
+                    {
+                        <option value="@kind">@kind</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="field">
+                <label for="fbSearch">Search</label>
+                <InputText id="fbSearch" @bind-Value="Filters.Search" placeholder="text, page, pharmacy or contact" />
+            </div>
+            <div class="filter-actions">
+                <button class="button" type="submit">Apply filters</button>
+                <button class="button ghost" type="button" @onclick="Reset">Reset</button>
+            </div>
+        </div>
+    </EditForm>
+
+    @if (loading)
+    {
+        <div class="panel loading-state">Reading reports…</div>
+    }
+    else if (error is not null)
+    {
+        <div class="error-message">@error</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            @if (resultPage?.Items.Count is not > 0)
+            {
+                <div class="empty">No reports match these filters.</div>
+            }
+            else
+            {
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Received</th>
+                            <th>Kind</th>
+                            <th>Report</th>
+                            <th>From</th>
+                            <th>Version</th>
+                            <th>Errors ±2 days</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in resultPage.Items)
+                        {
+                            <tr class="clickable" @onclick="() => Open(item)">
+                                <td>@Format(item.CreatedAt)<div class="muted mono">@item.ApplicationSlug</div></td>
+                                <td>@item.Kind</td>
+                                <td><strong>@Short(item.Description)</strong><div class="muted">@(item.Page ?? "—")</div></td>
+                                <td>@(item.Organization ?? "—")<div class="muted">@(item.ReporterName) @(item.Contact)</div></td>
+                                <td class="mono">@(item.AppVersion ?? "—")</td>
+                                <td>@item.InstallationErrors.ToString("N0")</td>
+                                <td><StatusPill Status="@Label(item.Status)" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+
+        @if (resultPage is not null)
+        {
+            <Pager Total="@resultPage.Total" Page="@resultPage.Page" PageSize="@resultPage.PageSize" PageChanged="GoToPage" />
+        }
+    }
+</section>
+
+@if (selected is not null)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="fb-title" @onclick:stopPropagation="true">
+            <div class="dialog-top">
+                <div>
+                    <div class="eyebrow">@selected.Kind / @selected.Application</div>
+                    <h2 id="fb-title">@(selected.Page ?? "Report")</h2>
+                    <div class="muted mono">@selected.InstallationId</div>
+                </div>
+                <button class="icon-button" @onclick="Close" aria-label="Close">×</button>
+            </div>
+
+            <div class="detail-grid">
+                <div class="detail-box"><small>Written</small><strong>@Format(selected.WrittenAt)</strong></div>
+                <div class="detail-box"><small>Version</small><strong>@(selected.AppVersion ?? "—")</strong></div>
+                <div class="detail-box"><small>Pharmacy</small><strong>@(selected.Organization ?? "—")</strong></div>
+                <div class="detail-box"><small>User</small><strong>@(selected.ReporterName ?? "—")</strong></div>
+                <div class="detail-box"><small>Contact</small><strong>@(selected.Contact ?? "—")</strong></div>
+                <div class="detail-box"><small>Status</small><strong>@Label(selected.Status)</strong></div>
+            </div>
+
+            <div class="occurrence"><p>@selected.Description</p></div>
+
+            <div class="panel-head">
+                <h3>Errors on this installation ±2 days</h3>
+                <small>@relatedErrors.Count groups</small>
+            </div>
+            @if (relatedErrors.Count == 0)
+            {
+                <div class="empty">No errors reported around this time.</div>
+            }
+            else
+            {
+                <div class="occurrences">
+                    @foreach (var related in relatedErrors)
+                    {
+                        <div class="occurrence">
+                            <div class="occurrence-head">
+                                <a href="@($"/errors?application={selected.ApplicationSlug}&error={related.ErrorGroupId}")">@related.Title</a>
+                                <span>@related.Occurrences × · last @Format(related.LastOccurredAt) · @(related.AppVersion ?? "?")</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="resolve">
+                <div class="field">
+                    <label for="fbNewStatus">Status</label>
+                    <select id="fbNewStatus" @bind="newStatus">
+                        @foreach (var status in Enum.GetValues<FeedbackStatus>())
+                        {
+                            <option value="@status">@Label(status)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="fbNote">Note</label>
+                    <InputText id="fbNote" @bind-Value="note" placeholder="e.g. fixed in 1.0.3" />
+                </div>
+                <button class="button" type="button" @onclick="Save">Save</button>
+                <button class="button ghost" type="button" @onclick="Delete">Delete</button>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "application")]
+    public string? Application { get; set; }
+
+    private readonly FeedbackFilters Filters = new();
+    private DashboardFeedbackPage? resultPage;
+    private DashboardFeedbackRow? selected;
+    private IReadOnlyList<FeedbackRelatedError> relatedErrors = [];
+    private FeedbackStatus newStatus;
+    private string? note;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        State.Scope = Application ?? string.Empty;
+        Filters.Application = Application ?? State.Scope;
+        State.SetPage("Feedback", "Bugs, improvements and suggestions written by users inside the applications.");
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            resultPage = await Api.GetFeedbackAsync(Filters, resultPage?.Page ?? 1);
+            State.MarkApiSuccess();
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            State.MarkApiFailure(exception);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task Apply()
+    {
+        resultPage = null;
+        await LoadAsync();
+    }
+
+    private async Task Reset()
+    {
+        Filters.Application = string.Empty;
+        Filters.Status = nameof(FeedbackStatus.New);
+        Filters.Kind = string.Empty;
+        Filters.Search = string.Empty;
+        resultPage = null;
+        await LoadAsync();
+    }
+
+    private async Task GoToPage(int target)
+    {
+        if (target < 1 || resultPage is null || target > Math.Ceiling(resultPage.Total / (double)resultPage.PageSize))
+            return;
+        resultPage = await Api.GetFeedbackAsync(Filters, target);
+    }
+
+    private async Task Open(DashboardFeedbackRow item)
+    {
+        selected = item;
+        newStatus = item.Status;
+        note = item.DeveloperNote;
+        relatedErrors = await Api.GetFeedbackErrorsAsync(item.Id);
+    }
+
+    private void Close()
+    {
+        selected = null;
+        relatedErrors = [];
+    }
+
+    private async Task Save()
+    {
+        if (selected is null) return;
+        try
+        {
+            await Api.UpdateFeedbackAsync(selected.Id, newStatus, note);
+            Close();
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+        }
+    }
+
+    private async Task Delete()
+    {
+        if (selected is null) return;
+        try
+        {
+            await Api.DeleteFeedbackAsync(selected.Id);
+            Close();
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+        }
+    }
+
+    private static string Label(FeedbackStatus status) => status switch
+    {
+        FeedbackStatus.InProgress => "In progress",
+        FeedbackStatus.WontFix => "Won't fix",
+        _ => status.ToString()
+    };
+
+    private static string Short(string text) => text.Length <= 140 ? text : text[..140] + "…";
+    private static string Format(DateTime value) => AlgeriaTime.FromUtc(value).ToString("MMM d, yyyy HH:mm");
+}

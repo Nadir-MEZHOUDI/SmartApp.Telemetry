@@ -210,6 +210,84 @@ public sealed class TelemetryIngestionService(IDbContextFactory<TelemetryDbConte
         return (true, null);
     }
 
+    public async Task<(bool Accepted, string? Error, Guid Id)> IngestFeedbackAsync(
+        FeedbackRequest request,
+        string? countryCode,
+        CancellationToken cancellationToken)
+    {
+        var validationError = TelemetryRules.ValidateFeedback(request);
+        if (validationError is not null) return (false, validationError, Guid.Empty);
+
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var application = await db.Applications.SingleOrDefaultAsync(
+            x => x.Slug == NormalizeSlug(request.Application) && x.IsEnabled,
+            cancellationToken);
+        if (application is null) return (false, "Application is unknown or disabled.", Guid.Empty);
+
+        var existingId = await db.Feedbacks.AsNoTracking()
+            .Where(x => x.InstallationId == request.InstallationId && x.ClientReference == request.ClientReference)
+            .Select(x => (Guid?)x.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (existingId is { } id) return (true, null, id);
+
+        // Reports can be sent while telemetry is off, so the installation may not be known yet.
+        await UpsertInstallationAsync(db, application.Id, request.InstallationId, request.Context, DateTime.UtcNow, countryCode, cancellationToken);
+        var feedback = new Feedback
+        {
+            Id = Guid.NewGuid(),
+            ApplicationId = application.Id,
+            InstallationId = request.InstallationId,
+            ClientReference = request.ClientReference,
+            Kind = TelemetryRules.ParseFeedbackKind(request.Kind)!.Value,
+            Description = request.Description.Trim(),
+            Page = Limit(request.Page?.Trim(), 200),
+            AppVersion = Limit(request.Context?.AppVersion, 50),
+            ReporterName = Limit(request.ReporterName?.Trim(), 200),
+            Contact = Limit(request.Contact?.Trim(), 200),
+            Organization = Limit(request.Organization?.Trim(), 200),
+            WrittenAt = request.Timestamp.UtcDateTime,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        db.Feedbacks.Add(feedback);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two sends of the same report raced; the other one was saved.
+            await using var retry = await factory.CreateDbContextAsync(cancellationToken);
+            var savedId = await retry.Feedbacks.AsNoTracking()
+                .Where(x => x.InstallationId == request.InstallationId && x.ClientReference == request.ClientReference)
+                .Select(x => (Guid?)x.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (savedId is null) throw;
+            return (true, null, savedId.Value);
+        }
+        return (true, null, feedback.Id);
+    }
+
+    public async Task UpdateFeedbackAsync(Guid feedbackId, FeedbackStatus status, string? developerNote, CancellationToken cancellationToken)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var feedback = await db.Feedbacks.SingleOrDefaultAsync(x => x.Id == feedbackId, cancellationToken)
+            ?? throw new KeyNotFoundException("Feedback was not found.");
+        feedback.Status = status;
+        feedback.DeveloperNote = Limit(developerNote?.Trim(), 2000);
+        feedback.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task DeleteFeedbackAsync(Guid feedbackId, CancellationToken cancellationToken)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var feedback = await db.Feedbacks.SingleOrDefaultAsync(x => x.Id == feedbackId, cancellationToken)
+            ?? throw new KeyNotFoundException("Feedback was not found.");
+        db.Feedbacks.Remove(feedback);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task MarkErrorResolvedAsync(Guid errorId, string? version, CancellationToken cancellationToken)
     {
         await using var db = await factory.CreateDbContextAsync(cancellationToken);

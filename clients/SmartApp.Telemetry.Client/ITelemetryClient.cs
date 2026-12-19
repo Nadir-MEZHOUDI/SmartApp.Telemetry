@@ -14,4 +14,7 @@ public interface ITelemetryClient
     void TrackOperationFailed(string operation, Exception? exception = null);
     Task FlushAsync(CancellationToken cancellationToken = default);
     void SetEnabled(bool enabled);
+
+    /// <summary>Sends one user report now. Works when telemetry is disabled, because the user chose to send it. Never throws.</summary>
+    Task<FeedbackSendResult> SubmitFeedbackAsync(FeedbackSubmission submission, CancellationToken cancellationToken = default);
 }

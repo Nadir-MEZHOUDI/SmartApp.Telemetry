@@ -141,6 +141,31 @@ public sealed class WebIntegrationTests : IClassFixture<TelemetryWebFactory>
     }
 
     [Fact]
+    public async Task Feedback_endpoint_is_public_and_returns_the_server_id()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var request = new
+        {
+            application = "sample-wpf",
+            installationId = Guid.NewGuid(),
+            clientReference = Guid.NewGuid(),
+            kind = "bug",
+            description = "F4 deletes without asking",
+            page = "Comptoir",
+            timestamp = DateTimeOffset.UtcNow
+        };
+
+        using var response = await client.PostAsync("/api/v1/feedback", JsonContent.Create(request));
+        using var again = await client.PostAsync("/api/v1/feedback", JsonContent.Create(request));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var first = await response.Content.ReadFromJsonAsync<Core.FeedbackAccepted>();
+        var second = await again.Content.ReadFromJsonAsync<Core.FeedbackAccepted>();
+        Assert.NotEqual(Guid.Empty, first!.Id);
+        Assert.Equal(first.Id, second!.Id);
+    }
+
+    [Fact]
     public async Task Applications_can_be_registered_and_listed()
     {
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });

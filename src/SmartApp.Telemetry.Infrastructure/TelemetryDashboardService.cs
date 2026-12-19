@@ -222,6 +222,106 @@ public sealed class TelemetryDashboardService(IDbContextFactory<TelemetryDbConte
         return new DashboardErrorPage(total, page, pageSize, items);
     }
 
+    /// <summary>Errors from the reporting installation this close to a report are shown next to it.</summary>
+    public static readonly TimeSpan FeedbackErrorWindow = TimeSpan.FromDays(2);
+
+    public async Task<DashboardFeedbackPage> GetFeedbackAsync(
+        string? applicationSlug,
+        FeedbackStatus? status,
+        FeedbackKind? kind,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = db.Feedbacks.AsNoTracking()
+            .Join(db.Applications.AsNoTracking(), feedback => feedback.ApplicationId, application => application.Id,
+                (feedback, application) => new { Feedback = feedback, Application = application });
+
+        if (!string.IsNullOrWhiteSpace(applicationSlug))
+        {
+            var normalizedSlug = applicationSlug.Trim().ToLowerInvariant();
+            query = query.Where(x => x.Application.Slug == normalizedSlug);
+        }
+        if (status.HasValue)
+            query = query.Where(x => x.Feedback.Status == status.Value);
+        if (kind.HasValue)
+            query = query.Where(x => x.Feedback.Kind == kind.Value);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x => x.Feedback.Description.Contains(term)
+                || (x.Feedback.Page != null && x.Feedback.Page.Contains(term))
+                || (x.Feedback.Organization != null && x.Feedback.Organization.Contains(term))
+                || (x.Feedback.Contact != null && x.Feedback.Contact.Contains(term)));
+        }
+
+        var total = await query.LongCountAsync(cancellationToken);
+        var rows = await query
+            .OrderByDescending(x => x.Feedback.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var items = new List<DashboardFeedbackRow>(rows.Count);
+        foreach (var x in rows)
+        {
+            var from = x.Feedback.WrittenAt - FeedbackErrorWindow;
+            var to = x.Feedback.WrittenAt + FeedbackErrorWindow;
+            var errors = await db.ErrorOccurrences.AsNoTracking()
+                .CountAsync(o => o.ApplicationId == x.Feedback.ApplicationId
+                    && o.InstallationId == x.Feedback.InstallationId
+                    && o.OccurredAt >= from && o.OccurredAt <= to, cancellationToken);
+            items.Add(new DashboardFeedbackRow(
+                x.Feedback.Id,
+                x.Application.Name,
+                x.Application.Slug,
+                x.Feedback.InstallationId,
+                x.Feedback.Kind,
+                x.Feedback.Description,
+                x.Feedback.Page,
+                x.Feedback.AppVersion,
+                x.Feedback.ReporterName,
+                x.Feedback.Contact,
+                x.Feedback.Organization,
+                x.Feedback.Status,
+                x.Feedback.DeveloperNote,
+                x.Feedback.WrittenAt,
+                x.Feedback.CreatedAt,
+                errors));
+        }
+
+        return new DashboardFeedbackPage(total, page, pageSize, items);
+    }
+
+    /// <summary>Error groups the reporting installation hit around the time of the report, most recent first.</summary>
+    public async Task<IReadOnlyList<FeedbackRelatedError>> GetFeedbackErrorsAsync(Guid feedbackId, CancellationToken cancellationToken)
+    {
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var feedback = await db.Feedbacks.AsNoTracking().SingleOrDefaultAsync(x => x.Id == feedbackId, cancellationToken);
+        if (feedback is null) return [];
+
+        var from = feedback.WrittenAt - FeedbackErrorWindow;
+        var to = feedback.WrittenAt + FeedbackErrorWindow;
+        var occurrences = await db.ErrorOccurrences.AsNoTracking()
+            .Where(o => o.ApplicationId == feedback.ApplicationId
+                && o.InstallationId == feedback.InstallationId
+                && o.OccurredAt >= from && o.OccurredAt <= to)
+            .Join(db.ErrorGroups.AsNoTracking(), o => o.ErrorGroupId, g => g.Id, (o, g) => new { o.ErrorGroupId, g.Title, o.OccurredAt, o.AppVersion })
+            .ToListAsync(cancellationToken);
+
+        return occurrences
+            .GroupBy(x => x.ErrorGroupId)
+            .Select(g => new FeedbackRelatedError(g.Key, g.First().Title, g.Count(), g.Max(x => x.OccurredAt), g.OrderByDescending(x => x.OccurredAt).First().AppVersion))
+            .OrderByDescending(x => x.LastOccurredAt)
+            .Take(20)
+            .ToList();
+    }
+
     public async Task<DashboardInstallationPage> GetInstallationsAsync(
         string? applicationSlug,
         string? version,

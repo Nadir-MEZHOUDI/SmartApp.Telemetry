@@ -169,6 +169,59 @@ public sealed class TelemetryClient : ITelemetryClient, IDisposable
 
     public void SetEnabled(bool enabled) => this.enabled = enabled && !remoteBlocked;
 
+    public async Task<FeedbackSendResult> SubmitFeedbackAsync(FeedbackSubmission submission, CancellationToken cancellationToken = default)
+    {
+        // Deliberately not gated by `enabled`: the user asked to send this report.
+        if (remoteBlocked)
+            return new FeedbackSendResult(FeedbackSendOutcome.RetryLater, Error: "Debug build: reports are only sent to a local endpoint.");
+
+        const string route = "api/v1/feedback";
+        var request = new FeedbackRequest(
+            options.Application,
+            installationStore.InstallationId,
+            submission.ClientReference,
+            submission.Kind,
+            submission.Description,
+            submission.Page,
+            submission.ReporterName,
+            submission.Contact,
+            submission.Organization,
+            submission.WrittenAt,
+            Context());
+
+        try
+        {
+            using var response = await httpClient.PostAsJsonAsync(route, request, PayloadOptions, cancellationToken);
+            var status = (int)response.StatusCode;
+            MyLogger.Write($"[FEEDBACK] POST {route} -> {status} {response.StatusCode}");
+            if (response.IsSuccessStatusCode)
+            {
+                Guid? serverId = null;
+                try
+                {
+                    serverId = (await response.Content.ReadFromJsonAsync<FeedbackAccepted>(PayloadOptions, cancellationToken))?.Id;
+                }
+                catch (JsonException)
+                {
+                    // Saved on the server either way; the id is informational.
+                }
+                return new FeedbackSendResult(FeedbackSendOutcome.Sent, serverId);
+            }
+
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            body = body.Length > 500 ? body[..500] : body;
+            // 404 means a server without the feedback endpoint yet: keep the report for later.
+            return response.StatusCode == HttpStatusCode.BadRequest
+                ? new FeedbackSendResult(FeedbackSendOutcome.Rejected, Error: body)
+                : new FeedbackSendResult(FeedbackSendOutcome.RetryLater, Error: $"{status} {body}");
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            MyLogger.Write($"[FEEDBACK EXCEPTION] POST {route} {ex.GetType().Name}: {ex.Message}");
+            return new FeedbackSendResult(FeedbackSendOutcome.RetryLater, Error: ex.Message);
+        }
+    }
+
     private async Task<SendResult> SendBatchAsync(string kind, IReadOnlyCollection<TelemetryEnvelope> batch, CancellationToken cancellationToken)
     {
         var payloads = batch.Select(x => x.Payload).ToArray();

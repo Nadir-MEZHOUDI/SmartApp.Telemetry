@@ -195,6 +195,9 @@ tbody tr.clickable:hover { background: #f0ede5; }
 .status-pill.open { color: var(--coral); background: #f7e4df; }
 .status-pill.resolved { color: var(--green); background: #e2eee8; }
 .status-pill.regressed { color: var(--amber); background: #f5ead6; }
+.status-pill.new { color: var(--coral); background: #f7e4df; }
+.status-pill.progress { color: var(--amber); background: #f5ead6; }
+.status-pill.done { color: var(--green); background: #e2eee8; }
 
 .filters {
     display: grid;

@@ -93,3 +93,11 @@ public sealed class DashboardState
     public void Notify() => Changed?.Invoke();
 }
 
+
+public sealed class FeedbackFilters
+{
+    public string Application { get; set; } = string.Empty;
+    public string Status { get; set; } = nameof(FeedbackStatus.New);
+    public string Kind { get; set; } = string.Empty;
+    public string Search { get; set; } = string.Empty;
+}

@@ -89,6 +89,17 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+    // Feedback carries free text and the endpoint has no key: much tighter than event ingestion.
+    var feedbackLimit = Math.Max(1, builder.Configuration.GetValue("Telemetry:FeedbackRateLimitPerMinute", 10));
+    options.AddPolicy("feedback", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ClientKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = feedbackLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
     options.AddFixedWindowLimiter("login", limiter =>
     {
         limiter.PermitLimit = loginLimit;

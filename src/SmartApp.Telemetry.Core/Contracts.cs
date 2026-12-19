@@ -148,3 +148,42 @@ public sealed record DashboardRunPage(
     int PageSize,
     IReadOnlyList<CountItem> Versions,
     IReadOnlyList<DashboardRunRow> Items);
+
+public sealed record FeedbackRequest(
+    string Application,
+    Guid InstallationId,
+    Guid ClientReference,
+    string Kind,
+    string Description,
+    string? Page,
+    string? ReporterName,
+    string? Contact,
+    string? Organization,
+    DateTimeOffset Timestamp,
+    TelemetryContext? Context);
+
+public sealed record FeedbackAccepted(Guid Id);
+
+public sealed record DashboardFeedbackRow(
+    Guid Id,
+    string Application,
+    string ApplicationSlug,
+    Guid InstallationId,
+    FeedbackKind Kind,
+    string Description,
+    string? Page,
+    string? AppVersion,
+    string? ReporterName,
+    string? Contact,
+    string? Organization,
+    FeedbackStatus Status,
+    string? DeveloperNote,
+    DateTime WrittenAt,
+    DateTime CreatedAt,
+    int InstallationErrors);
+
+public sealed record DashboardFeedbackPage(long Total, int Page, int PageSize, IReadOnlyList<DashboardFeedbackRow> Items);
+
+public sealed record FeedbackRelatedError(Guid ErrorGroupId, string Title, int Occurrences, DateTime LastOccurredAt, string? AppVersion);
+
+public sealed record UpdateFeedbackRequest(string Status, string? DeveloperNote);

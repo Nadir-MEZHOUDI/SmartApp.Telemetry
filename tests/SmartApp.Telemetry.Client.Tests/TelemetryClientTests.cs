@@ -242,6 +242,73 @@ public sealed class TelemetryClientTests
         }
     }
 
+    [Theory]
+    [InlineData(200, FeedbackSendOutcome.Sent)]
+    [InlineData(400, FeedbackSendOutcome.Rejected)]
+    [InlineData(404, FeedbackSendOutcome.RetryLater)]
+    [InlineData(429, FeedbackSendOutcome.RetryLater)]
+    [InlineData(500, FeedbackSendOutcome.RetryLater)]
+    public async Task Feedback_is_sent_even_when_telemetry_is_disabled(int status, FeedbackSendOutcome expected)
+    {
+        using var server = new FakeTelemetryServer(_ => status);
+        var directory = TestDirectory();
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddTelemetry(options =>
+            {
+                options.Endpoint = server.BaseUrl;
+                options.Application = "test-app";
+                options.StoragePath = directory;
+                options.Enabled = false;
+            });
+
+            await using var provider = services.BuildServiceProvider();
+            var telemetry = provider.GetRequiredService<ITelemetryClient>();
+            var reference = Guid.NewGuid();
+            var result = await telemetry.SubmitFeedbackAsync(new FeedbackSubmission(reference, "bug", "F4 deletes", DateTimeOffset.UtcNow, Page: "Comptoir"));
+
+            Assert.Equal(expected, result.Outcome);
+            Assert.Equal("/api/v1/feedback", server.Paths[0]);
+            using var document = JsonDocument.Parse(server.Bodies[0]);
+            Assert.Equal(reference, document.RootElement.GetProperty("clientReference").GetGuid());
+            Assert.Equal("Comptoir", document.RootElement.GetProperty("page").GetString());
+        }
+        finally
+        {
+            Cleanup(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Feedback_offline_is_kept_for_later()
+    {
+        var directory = TestDirectory();
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddTelemetry(options =>
+            {
+                options.Endpoint = "http://127.0.0.1:1";
+                options.Application = "test-app";
+                options.StoragePath = directory;
+                options.HttpTimeout = TimeSpan.FromMilliseconds(200);
+            });
+
+            await using var provider = services.BuildServiceProvider();
+            var telemetry = provider.GetRequiredService<ITelemetryClient>();
+            var result = await telemetry.SubmitFeedbackAsync(new FeedbackSubmission(Guid.NewGuid(), "bug", "text", DateTimeOffset.UtcNow));
+
+            Assert.Equal(FeedbackSendOutcome.RetryLater, result.Outcome);
+        }
+        finally
+        {
+            Cleanup(directory);
+        }
+    }
+
     private static string TestDirectory() =>
         Path.Combine(Path.GetTempPath(), "smartapp-telemetry-tests", Guid.NewGuid().ToString("N"));
 

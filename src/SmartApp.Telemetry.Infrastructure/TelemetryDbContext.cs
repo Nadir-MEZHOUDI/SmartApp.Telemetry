@@ -12,6 +12,7 @@ public sealed class TelemetryDbContext(DbContextOptions<TelemetryDbContext> opti
     public DbSet<ErrorOccurrence> ErrorOccurrences => Set<ErrorOccurrence>();
     public DbSet<DailyApplicationStat> DailyApplicationStats => Set<DailyApplicationStat>();
     public DbSet<DailyEventStat> DailyEventStats => Set<DailyEventStat>();
+    public DbSet<Feedback> Feedbacks => Set<Feedback>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -57,6 +58,22 @@ public sealed class TelemetryDbContext(DbContextOptions<TelemetryDbContext> opti
             entity.HasIndex(x => new { x.ErrorGroupId, x.OccurredAt });
             entity.HasIndex(x => new { x.ApplicationId, x.InstallationId });
             entity.Property(x => x.ContextJson).HasColumnType("jsonb");
+        });
+
+        modelBuilder.Entity<Feedback>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.ApplicationId, x.Status, x.CreatedAt });
+            entity.HasIndex(x => new { x.InstallationId, x.ClientReference }).IsUnique();
+            entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            entity.Property(x => x.Description).HasMaxLength(TelemetryRules.MaxFeedbackDescriptionLength).IsRequired();
+            entity.Property(x => x.Page).HasMaxLength(200);
+            entity.Property(x => x.AppVersion).HasMaxLength(50);
+            entity.Property(x => x.ReporterName).HasMaxLength(200);
+            entity.Property(x => x.Contact).HasMaxLength(200);
+            entity.Property(x => x.Organization).HasMaxLength(200);
+            entity.Property(x => x.DeveloperNote).HasMaxLength(2000);
         });
 
         modelBuilder.Entity<DailyApplicationStat>(entity =>

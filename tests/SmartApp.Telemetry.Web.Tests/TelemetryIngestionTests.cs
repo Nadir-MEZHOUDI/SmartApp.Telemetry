@@ -28,6 +28,75 @@ public sealed class TelemetryIngestionTests
         return (factory, new TelemetryIngestionService(factory));
     }
 
+    private static FeedbackRequest FeedbackRequest(Guid installationId, Guid reference, string kind = "bug", string description = "F4 deletes without asking") =>
+        new("one", installationId, reference, kind, description, "Comptoir", "Nadir", "0550", "Pharmacie Test", DateTimeOffset.UtcNow, null);
+
+    [Fact]
+    public async Task Feedback_is_saved_and_creates_the_installation()
+    {
+        var (factory, service) = await CreateServiceAsync();
+        var installationId = Guid.CreateVersion7();
+
+        var result = await service.IngestFeedbackAsync(FeedbackRequest(installationId, Guid.NewGuid()), "DZ", CancellationToken.None);
+
+        Assert.True(result.Accepted, result.Error);
+        await using var db = await factory.CreateDbContextAsync();
+        var saved = await db.Feedbacks.SingleAsync();
+        Assert.Equal(FeedbackKind.Bug, saved.Kind);
+        Assert.Equal(FeedbackStatus.New, saved.Status);
+        Assert.Equal("Pharmacie Test", saved.Organization);
+        Assert.Equal(result.Id, saved.Id);
+        Assert.True(await db.Installations.AnyAsync(x => x.InstallationId == installationId));
+    }
+
+    [Fact]
+    public async Task Feedback_resent_with_the_same_reference_is_saved_once()
+    {
+        var (factory, service) = await CreateServiceAsync();
+        var request = FeedbackRequest(Guid.CreateVersion7(), Guid.NewGuid());
+
+        var first = await service.IngestFeedbackAsync(request, null, CancellationToken.None);
+        var second = await service.IngestFeedbackAsync(request, null, CancellationToken.None);
+
+        Assert.True(second.Accepted);
+        Assert.Equal(first.Id, second.Id);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Feedbacks.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("crash", "text")]
+    [InlineData("bug", " ")]
+    public async Task Feedback_rejects_unknown_kind_or_empty_text(string kind, string description)
+    {
+        var (_, service) = await CreateServiceAsync();
+        var result = await service.IngestFeedbackAsync(FeedbackRequest(Guid.CreateVersion7(), Guid.NewGuid(), kind, description), null, CancellationToken.None);
+        Assert.False(result.Accepted);
+    }
+
+    [Fact]
+    public async Task Feedback_rejects_text_over_the_limit()
+    {
+        var (_, service) = await CreateServiceAsync();
+        var text = new string('x', TelemetryRules.MaxFeedbackDescriptionLength + 1);
+        var result = await service.IngestFeedbackAsync(FeedbackRequest(Guid.CreateVersion7(), Guid.NewGuid(), description: text), null, CancellationToken.None);
+        Assert.False(result.Accepted);
+    }
+
+    [Fact]
+    public async Task Feedback_status_and_note_can_be_updated()
+    {
+        var (factory, service) = await CreateServiceAsync();
+        var result = await service.IngestFeedbackAsync(FeedbackRequest(Guid.CreateVersion7(), Guid.NewGuid()), null, CancellationToken.None);
+
+        await service.UpdateFeedbackAsync(result.Id, FeedbackStatus.Done, "fixed in 1.0.3", CancellationToken.None);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var saved = await db.Feedbacks.SingleAsync();
+        Assert.Equal(FeedbackStatus.Done, saved.Status);
+        Assert.Equal("fixed in 1.0.3", saved.DeveloperNote);
+    }
+
     private static TelemetryEventRequest Event(string? eventName = "app_started", JsonElement? properties = null) =>
         new("one", Guid.CreateVersion7(), eventName ?? "app_started", DateTimeOffset.UtcNow, null, properties);
 

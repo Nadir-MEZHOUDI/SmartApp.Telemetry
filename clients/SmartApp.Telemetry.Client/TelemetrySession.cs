@@ -37,6 +37,9 @@ public sealed class TelemetrySession : ITelemetryClient, IAsyncDisposable
 
     public void SetEnabled(bool enabled) => client.SetEnabled(enabled);
 
+    public Task<FeedbackSendResult> SubmitFeedbackAsync(FeedbackSubmission submission, CancellationToken cancellationToken = default) =>
+        client.SubmitFeedbackAsync(submission, cancellationToken);
+
     public async ValueTask DisposeAsync()
     {
         if (disposed) return;

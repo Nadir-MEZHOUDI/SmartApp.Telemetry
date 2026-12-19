@@ -4,6 +4,11 @@ All notable changes to SmartApp.Telemetry are documented here.
 
 ## Unreleased
 
+### Added
+
+- User feedback (bug, improvement, suggestion): `POST /api/v1/feedback` with its own rate limit (`Telemetry:FeedbackRateLimitPerMinute`, default 10), idempotent on `(InstallationId, ClientReference)`; a "Feedback" dashboard page to filter, set status and note, delete, and see the installation's errors within ±2 days.
+- Client SDK: `ITelemetryClient.SubmitFeedbackAsync`, sent immediately and also when telemetry is disabled; returns Sent, Rejected or RetryLater so the caller keeps an outbox.
+
 ### Security
 
 - Rate limiting now partitions by `CF-Connecting-IP` so all applications share one bucket only when they truly share one client.
